@@ -1,0 +1,9 @@
+test_count_entropy (test_experiment.TestExperiment) ... ok
+test_oracle (test_experiment.TestExperiment) ... ok
+test_seed_and_split (test_experiment.TestExperiment) ... ok
+test_shuffle_and_model (test_experiment.TestExperiment) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 1.381s
+
+OK
