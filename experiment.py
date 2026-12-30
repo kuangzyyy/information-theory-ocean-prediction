@@ -13,6 +13,7 @@ import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "results"
@@ -185,7 +186,15 @@ def fmt(x):
 
 
 def figure_setup():
-    plt.rcParams.update({"font.size": 10, "axes.spines.top": False,
+    # Use an installed Chinese font to make every figure label readable.
+    available = {font.name for font in font_manager.fontManager.ttflist}
+    candidates = ("Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC",
+                  "SimHei", "PingFang SC", "WenQuanYi Zen Hei", "Arial Unicode MS")
+    chinese_font = next((name for name in candidates if name in available), None)
+    if chinese_font is None:
+        raise RuntimeError("绘图需要中文字体，请安装 Noto Sans CJK SC 或微软雅黑。")
+    plt.rcParams.update({"font.family": chinese_font, "axes.unicode_minus": False,
+                         "font.size": 10, "axes.spines.top": False,
                          "axes.spines.right": False, "savefig.bbox": "tight",
                          "pdf.fonttype": 42, "axes.grid": False})
 
@@ -321,8 +330,8 @@ def main():
     figure_setup()
     fig, axes = plt.subplots(1, 2, figsize=(8, 3.4), constrained_layout=True)
     xx = np.arange(3)
-    for ax, key, idx, label in [(axes[0], "accuracy", 0, "Accuracy (%)"),
-                                (axes[1], "cross_entropy_bits", 1, "Cross-entropy (bit/step)")]:
+    for ax, key, idx, label in [(axes[0], "accuracy", 0, "准确率（%）"),
+                                (axes[1], "cross_entropy_bits", 1, "交叉熵（比特/步）")]:
         values = np.array([m[key] for m in result]) * (100 if idx == 0 else 1)
         lows = lo[idx::2] * (100 if idx == 0 else 1)
         highs = hi[idx::2] * (100 if idx == 0 else 1)
@@ -330,32 +339,32 @@ def main():
                       yerr=np.vstack([values-lows, highs-values]), capsize=3)
         for b, hatch in zip(bars, ["////", "", "xx"]):
             b.set_hatch(hatch)
-        ax.set_xticks(xx, ["State\nonly", "Correct\naction", "Shuffled\naction"])
+        ax.set_xticks(xx, ["无动作", "正确动作", "打乱动作"])
         ax.set_ylabel(label)
         ax.set_ylim(0, max(highs) * 1.24)
         for i, (v, u) in enumerate(zip(values, highs)):
             ax.text(i, u + max(highs)*.035, f"{v:.2f}", ha="center", fontsize=9)
     savefig(fig, "model_comparison")
     fig, ax = plt.subplots(figsize=(7.7, 3.5), constrained_layout=True)
-    ax.hist(perm, bins=25, color="0.80", edgecolor="0.3", label="Conditional-permutation null")
-    ax.axvline(mi, color="black", lw=2, linestyle="-", label=f"Observed plug-in = {mi:.3f}")
-    ax.axvline(omi, color="black", lw=2, linestyle="--", label=f"Oracle CMI = {omi:.3f}")
-    ax.set_xlabel("Estimated conditional mutual information (bit)")
-    ax.set_ylabel("Permutation count")
+    ax.hist(perm, bins=25, color="0.80", edgecolor="0.3", label="条件置换参照分布")
+    ax.axvline(mi, color="black", lw=2, linestyle="-", label=f"真实动作经验值 = {mi:.3f}")
+    ax.axvline(omi, color="black", lw=2, linestyle="--", label=f"规则枚举值 = {omi:.3f}")
+    ax.set_xlabel("经验条件互信息（比特）")
+    ax.set_ylabel("置换次数")
     ax.legend(loc="lower center", bbox_to_anchor=(.5, 1.01), ncol=2,
               fontsize=8, frameon=False)
     savefig(fig, "permutation_test")
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(8.0, 3.55), constrained_layout=True,
                                   gridspec_kw={"width_ratios": [1, 1.1]})
     im = a1.imshow(state_mi.reshape(SIDE, SIDE), cmap="Greys", origin="lower")
-    a1.set_title("Spatial action information")
-    a1.set_xlabel("x"); a1.set_ylabel("y")
+    a1.set_title("动作信息的空间分布")
+    a1.set_xlabel("横坐标"); a1.set_ylabel("纵坐标")
     a1.set_xticks(range(0, SIDE, 2)); a1.set_yticks(range(0, SIDE, 2))
-    fig.colorbar(im, ax=a1, label="Oracle CMI (bit)", shrink=.8)
+    fig.colorbar(im, ax=a1, label="规则互信息（比特）", shrink=.8)
     rr = np.array(sensitivity)
     a2.plot(rr[:, 0], rr[:, 3], color="black", marker="o", markersize=3)
-    a2.axvline(RELIABILITY, color="0.4", linestyle="--", label="Simulation setting")
-    a2.set(xlabel="Action execution probability", ylabel="Oracle CMI (bit)", title="Reliability sensitivity")
+    a2.axvline(RELIABILITY, color="0.4", linestyle="--", label="主实验设定")
+    a2.set(xlabel="动作执行概率", ylabel="规则互信息（比特）", title="动作可靠性敏感性")
     a2.legend(frameon=False, fontsize=8); a2.grid(axis="y", color="0.85")
     savefig(fig, "oracle_analysis")
     # Show one real generated trajectory from the held-out split and flow arrows.
@@ -369,11 +378,11 @@ def main():
         ax.arrow(x, y, .22*d[0], .22*d[1], head_width=.1, head_length=.1,
                  color="0.80", length_includes_head=True)
     ax.plot(xy[:, 0], xy[:, 1], color="black", lw=1.2, marker=".", markersize=3,
-            label=f"Held-out trajectory {tr0}")
-    ax.scatter(*xy[0], s=80, marker="o", facecolors="white", edgecolors="black", zorder=5, label="Start")
-    ax.scatter(*xy[-1], s=80, marker="X", c="black", zorder=6, label="End")
+            label=f"测试轨迹 {tr0}")
+    ax.scatter(*xy[0], s=80, marker="o", facecolors="white", edgecolors="black", zorder=5, label="起点")
+    ax.scatter(*xy[-1], s=80, marker="X", c="black", zorder=6, label="终点")
     ax.set(xlim=(-.5, 9.5), ylim=(-.5, 9.5), xticks=range(10), yticks=range(10),
-           xlabel="x", ylabel="y", aspect="equal")
+           xlabel="横坐标", ylabel="纵坐标", aspect="equal")
     ax.grid(color="0.9"); ax.legend(loc="upper center", bbox_to_anchor=(.5, -.14), ncol=3, fontsize=8)
     savefig(fig, "simulation_trace")
     print(json.dumps(summary, indent=2, ensure_ascii=False))

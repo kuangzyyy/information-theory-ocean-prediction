@@ -1,78 +1,76 @@
-# Does an ocean world model use action information?
+# 无人艇行动的条件互信息与状态预测
 
-Reproducible CPU-only experiment for an information theory course. **This is a
-synthetic 10×10 grid simulator, not ocean observations.** Generated trajectories
-and all predictions/figures are results of the committed Python program.
+本项目为信息论课程挑战三的实验代码。研究问题是：在给定无人艇当前位置后，动作是否仍然为下一状态预测提供额外的信息？
 
-## Reproduce
+**数据全部来自可复现的 10×10 海洋网格仿真，并非真实海洋观测。** 实验数据、指标、图表均由 Python 程序实际生成。
 
-Tested with CPython 3.9.6 on Windows. In a clean environment:
+## 一、快速复现
 
-```sh
+实验在 Windows、Python 3.9.6 的 CPU 环境下完成。建议使用独立的 Python 虚拟环境，并安装微软雅黑、思源黑体（Noto Sans CJK SC）或其他程序支持的中文字体，以便正确生成中文图表。
+
+在项目根目录执行：
+
+```bash
 python -m pip install -r requirements.txt
 python experiment.py
 python -m unittest -v test_experiment.py
 ```
 
-The seed is 50; independent fixed streams use 51 (trajectory split), 52
-(conditional action permutation), 53 (trajectory bootstrap), and 54
-(permutation diagnostic). The 200 trajectories have 40 transitions each.
-There are 140/30/30 trajectories for train/validation/test; trajectory IDs are
-disjoint. Only training transition counts are fitted; validation cross-entropy
-selects smoothing; all three test models predict exactly the same test targets.
+程序会重新生成 `data/trajectories.csv`、`results/` 中的数值结果与全部 PDF、PNG 图表。无需手工录入结果。
 
-## Simulator
+## 二、仿真设置与数据划分
 
-State is grid coordinate (x,y), encoded as 10y+x. Actions 0,1,2,3 are
-east, north, west, south, chosen independently and uniformly. Each command is
-executed with probability 0.85; otherwise its commanded displacement is zero.
-Independent conditional on current position, drift is stationary with
-probability 0.30, dominant clockwise direction with 0.50, opposite with 0.05,
-and each transverse direction with 0.075. The dominant direction changes by
-quadrant. The two displacements are added, and coordinates are clipped to the
-grid. The simulated execution flag and drift are recorded for checking the
-generator but are not prediction inputs.
+- 环境：10×10 离散网格，状态编码为 `s = 10y + x`。
+- 动作：东、北、西、南，四种动作以相同概率独立抽取。
+- 动作执行成功概率：0.85，失败时指令位移为零。
+- 随机海流：原地 0.30、主海流 0.50、反方向 0.05，两个垂直方向各 0.075。
+- 位置更新：执行位移与漂移相加，最终坐标截断在网格范围内。
+- 轨迹：200 条，每条 40 次状态转移，总计 8000 条记录。
+- 划分：训练、验证、测试轨迹分别为 140、30、30 条。同一轨迹不跨数据划分。
 
-## Three models and controls
+仿真、轨迹划分、条件打乱、轨迹级 Bootstrap 和置换诊断分别使用固定随机种子 50、51、52、53、54。预测模型只使用当前状态与相应动作信息，执行标志和实际漂移仅供数据核查，不作为预测输入。
 
-* State only: smoothed conditional transition frequency q(S'|S), with a common
-  uniform prior over physically reachable next positions.
-* Correct action: q(S'|S,A), with hierarchical smoothing toward the state-only
-  estimator.
-* Shuffled action: same action-conditioned estimator, but actions permuted
-  separately inside each current-state stratum and each data split. This preserves
-  P(A|S) in each split but breaks the action/next-state alignment. Smoothing
-  for both action-conditioned variants is selected by validation only.
+## 三、对照实验
 
-We report top-1 accuracy and cross-entropy in bit/step (log base 2). Confidence
-intervals are percentile bootstraps of complete held-out trajectories, not
-independent individual transitions. The plug-in conditional mutual information
-is compared with 499 within-state permutations; the permutation rank is a
-diagnostic, not a formal independent-sample causal test, because transitions
-within a trajectory are serially related. A separate exact calculation by
-enumerating simulator transitions is weighted by the test-state frequency and
-used only as an interpretive reference, never as the fitted predictor.
+| 模型 | 输入 | 说明 |
+| --- | --- | --- |
+| 无动作模型（M0） | 当前状态 | 平滑后的状态转移频数 |
+| 正确动作模型（M1） | 当前状态、真实动作 | 动作条件频数，向 M0 层次平滑 |
+| 打乱动作模型（M2） | 当前状态、条件打乱的动作 | 模型形式与 M1 相同，但破坏动作与下一状态的逐样本配对 |
 
-## Files
+条件打乱在不同数据集合、不同当前状态内部独立进行，以保持当前位置与动作的边缘频数。概率参数仅用训练集估计，验证集用于选择平滑参数，所有模型预测同一组测试目标。
 
-* `experiment.py`: simulation, model fitting, validation, held-out metrics,
-  conditional mutual information, permutation diagnostics, oracle, trajectory
-  bootstrap, Python figures and run summary.
-* `test_experiment.py`: basic unit tests for transition probabilities, seed
-  reproducibility, trajectory split, information identities, and shuffling.
-* `data/trajectories.csv`: generated transitions including grouping/partition and
-  diagnostic simulator fields. It is recreated on every run.
-* `results/summary.json`: exact numerical results and environment, including
-  SHA-256 of the CSV.
-* `results/model_metrics.csv`, `test_predictions.csv`: aggregate metrics and
-  test-level losses/accuracy, paired by transition.
-* `results/validation_smoothing.csv`: validation-only smoothing search.
-* `results/permutation_null.csv`, `state_information.csv`,
-  `oracle_sensitivity.csv`: raw numerical evidence behind diagnostics.
-* `results/shuffle_labels.npz`: action labels used in each shuffled split.
-* `results/figures/`: Matplotlib PDF/PNG figures with black-and-white styling.
-* `run.log`: successful run output, including checks.
+## 四、实际实验结果
 
-The simulator's physics are deliberately simplified. The experiment supports
-an action-information claim **within the specified simulator only**, not a
-validated real-world autonomous vessel model.
+| 模型 | 测试准确率 | 交叉熵（比特/步） |
+| --- | ---: | ---: |
+| 无动作模型 | 18.50% | 3.307 |
+| 正确动作模型 | 39.92% | 2.490 |
+| 打乱动作模型 | 19.00% | 3.313 |
+
+准确率以最高预测概率所对应的状态是否正确计算。交叉熵采用以 2 为底的对数。置信区间由完整测试轨迹的百分位 Bootstrap 得到（2000 次），不把轨迹内部转移误认为互相独立。
+
+经验条件互信息通过联合频数计算，并与 499 次条件置换的参考分布比较。程序另行依据已知仿真规则枚举真实转移概率，以测试状态频率加权，得到理论参考值；该参考值不参与预测模型的拟合和超参数选择。置换排名仅用于诊断有限样本关联，并不是严格的因果检验。
+
+## 五、项目文件
+
+| 文件或目录 | 用途 |
+| --- | --- |
+| `experiment.py` | 仿真、模型拟合、统计分析和中文图表生成 |
+| `test_experiment.py` | 可复现性、轨迹划分、概率及信息论公式测试 |
+| `requirements.txt` | Python 依赖版本 |
+| `data/trajectories.csv` | 全部生成的仿真转移、轨迹分组及数据划分 |
+| `results/summary.json` | 精确实验指标、环境信息、数据校验值 |
+| `results/model_metrics.csv` | 模型的测试指标与置信区间 |
+| `results/test_predictions.csv` | 逐条测试预测得分，便于独立复核 |
+| `results/validation_smoothing.csv` | 验证集平滑参数搜索结果 |
+| `results/permutation_null.csv` | 条件置换参考分布 |
+| `results/state_information.csv` | 各状态的规则枚举条件互信息 |
+| `results/oracle_sensitivity.csv` | 动作可靠性与信息量关系 |
+| `results/shuffle_labels.npz` | 各数据集实际使用的打乱标签 |
+| `results/figures/` | 全部中文版黑白友好图表（PDF、PNG） |
+| `run.log`、`tests.log`、`reproducibility.log` | 运行、测试与重复执行校验记录 |
+
+## 六、适用范围
+
+仿真刻意简化了真实海洋的流场与无人艇动力学。结论仅说明在给定网格规则下，正确动作具有可量化的额外下一状态预测信息，不代表已经验证了真实无人艇或一般世界模型的行动理解能力。
